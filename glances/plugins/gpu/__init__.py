@@ -57,7 +57,19 @@ fields_description = {
     },
     'fan_speed': {
         'description': 'GPU fan speed',
-        'unit': 'roundperminute',
+        'unit': 'percent',
+    },
+    'power': {
+        'description': 'GPU power draw',
+        'unit': 'watt',
+    },
+    'gpu_clock': {
+        'description': 'GPU core clock speed',
+        'unit': 'megahertz',
+    },
+    'mem_clock': {
+        'description': 'GPU memory clock speed',
+        'unit': 'megahertz',
     },
 }
 
@@ -220,21 +232,39 @@ class GpuPlugin(GlancesPluginModel):
         # Alert
         for i in self.stats:
             # Init the views for the current GPU
-            self.views[i[self.get_key()]] = {'proc': {}, 'mem': {}, 'temperature': {}}
+            self.views[i[self.get_key()]] = {
+                'proc': {},
+                'mem': {},
+                'temperature': {},
+                'fan_speed': {},
+                'power': {},
+            }
             # Processor alert
-            if 'proc' in i:
+            if i.get('proc') is not None:
                 alert = self.get_alert(i['proc'], header='proc')
                 self.views[i[self.get_key()]]['proc']['decoration'] = alert
             # Memory alert
-            if 'mem' in i:
+            if i.get('mem') is not None:
                 alert = self.get_alert(i['mem'], header='mem')
                 self.views[i[self.get_key()]]['mem']['decoration'] = alert
             # Temperature alert
-            if 'temperature' in i:
+            if i.get('temperature') is not None:
                 alert = self.get_alert(i['temperature'], header='temperature')
                 self.views[i[self.get_key()]]['temperature']['decoration'] = alert
+            # Fan speed alert
+            if i.get('fan_speed') is not None:
+                alert = self.get_alert(i['fan_speed'], header='fan_speed')
+                self.views[i[self.get_key()]]['fan_speed']['decoration'] = alert
+            # Power alert
+            if i.get('power') is not None:
+                alert = self.get_alert(i['power'], header='power')
+                self.views[i[self.get_key()]]['power']['decoration'] = alert
 
         return True
+
+    def _has_field(self, key):
+        """Return True if at least one GPU has a non-None value for the given key."""
+        return any(s.get(key) is not None for s in self.stats if s is not None)
 
     def _get_mean(self, key):
         """Calculate mean value for a given key across all GPU stats.
@@ -242,7 +272,10 @@ class GpuPlugin(GlancesPluginModel):
         Returns None if calculation fails (e.g., missing data).
         """
         try:
-            return sum(s[key] for s in self.stats if s is not None) / len(self.stats)
+            values = [s[key] for s in self.stats if s is not None and s.get(key) is not None]
+            if not values:
+                return None
+            return sum(values) / len(values)
         except (TypeError, ZeroDivisionError):
             return None
 
@@ -312,6 +345,42 @@ class GpuPlugin(GlancesPluginModel):
                 self.get_views(item=gpu_stats[self.get_key()], key='temperature', option='decoration'),
             )
         )
+
+        # Fan speed (with alert color)
+        if self._has_field('fan_speed'):
+            ret.append(self.curse_new_line())
+            ret.append(self.curse_add_line('{:13}'.format('fan mean:' if is_multi else 'fan:')))
+            mean_fan = self._get_mean('fan_speed')
+            ret.append(
+                self.curse_add_line(
+                    self._format_value(mean_fan),
+                    self.get_views(item=gpu_stats[self.get_key()], key='fan_speed', option='decoration'),
+                )
+            )
+
+        # Power draw (with alert color)
+        if self._has_field('power'):
+            ret.append(self.curse_new_line())
+            ret.append(self.curse_add_line('{:13}'.format('power mean:' if is_multi else 'power:')))
+            mean_power = self._get_mean('power')
+            ret.append(
+                self.curse_add_line(
+                    self._format_value(mean_power, 'W'),
+                    self.get_views(item=gpu_stats[self.get_key()], key='power', option='decoration'),
+                )
+            )
+
+        # Clock speeds
+        if self._has_field('gpu_clock'):
+            ret.append(self.curse_new_line())
+            gpu_clock = self._get_mean('gpu_clock')
+            mem_clock = self._get_mean('mem_clock')
+            ret.append(self.curse_add_line('{:13}'.format('clk gpu/mem:')))
+            clk_str = '{:>4}/{:>4}'.format(
+                f'{gpu_clock:.0f}' if gpu_clock is not None else 'N/A',
+                f'{mem_clock:.0f}' if mem_clock is not None else 'N/A',
+            )
+            ret.append(self.curse_add_line(clk_str))
 
     def _msg_curse_multi(self, ret):
         """Build curse output for multi-GPU detailed view."""

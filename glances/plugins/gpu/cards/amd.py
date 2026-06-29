@@ -54,8 +54,14 @@ GPU_MEM_TOTAL: str = 'mem_info_vram_total'
 GPU_MEM_USED: str = 'mem_info_vram_used'
 GTT_MEM_TOTAL: str = 'mem_info_gtt_total'
 GTT_MEM_USED: str = 'mem_info_gtt_used'
-HWMON_NORTHBRIDGE_VOLTAGE_PATTERN: str = 'hwmon/hwmon[0-9]/in1_input'
-HWMON_TEMPERATURE_PATTERN = 'hwmon/hwmon[0-9]/temp[0-9]_input'
+HWMON_NORTHBRIDGE_VOLTAGE_PATTERN: str = 'hwmon/hwmon[0-9]*/in1_input'
+HWMON_TEMPERATURE_PATTERN = 'hwmon/hwmon[0-9]*/temp[0-9]_input'
+HWMON_FAN_INPUT_PATTERN: str = 'hwmon/hwmon[0-9]*/fan1_input'
+HWMON_PWM_PATTERN: str = 'hwmon/hwmon[0-9]*/pwm1'
+HWMON_PWM_MAX_PATTERN: str = 'hwmon/hwmon[0-9]*/pwm1_max'
+HWMON_POWER_PATTERN: str = 'hwmon/hwmon[0-9]*/power1_average'
+GPU_SCLK: str = 'pp_dpm_sclk'
+GPU_MCLK: str = 'pp_dpm_mclk'
 
 
 class AmdGPU:
@@ -89,6 +95,12 @@ class AmdGPU:
             device_stats['temperature'] = get_temperature(device)
             # Fan speed in %
             device_stats['fan_speed'] = get_fan_speed(device)
+            # Power draw in watts
+            device_stats['power'] = get_power(device)
+            # Clock speeds in MHz
+            clocks = get_clocks(device)
+            device_stats['gpu_clock'] = clocks['gpu_clock']
+            device_stats['mem_clock'] = clocks['mem_clock']
             stats.append(device_stats)
 
         return stats
@@ -181,5 +193,50 @@ def get_temperature(device_folder: str) -> int | None:
 
 
 def get_fan_speed(device_folder: str) -> int | None:
-    """Return the fan speed in %."""
+    """Return the fan speed in % (pwm1 / pwm1_max * 100)."""
+    pwm_files = glob.glob(HWMON_PWM_PATTERN, root_dir=device_folder)
+    pwm_max_files = glob.glob(HWMON_PWM_MAX_PATTERN, root_dir=device_folder)
+    if pwm_files and pwm_max_files:
+        pwm = read_file(device_folder, pwm_files[0])
+        pwm_max = read_file(device_folder, pwm_max_files[0])
+        if pwm and pwm_max:
+            pwm_max_val = int(pwm_max)
+            if pwm_max_val > 0:
+                return round(int(pwm) / pwm_max_val * 100)
+    return None
+
+
+def get_power(device_folder: str) -> float | None:
+    """Return the power draw in watts (power1_average is in microwatts)."""
+    power_files = glob.glob(HWMON_POWER_PATTERN, root_dir=device_folder)
+    if power_files:
+        power_raw = read_file(device_folder, power_files[0])
+        if power_raw:
+            return round(int(power_raw) / 1_000_000, 1)
+    return None
+
+
+def get_clocks(device_folder: str) -> dict[str, int | None]:
+    """Return current GPU and memory clock speeds in MHz.
+
+    Parses pp_dpm_sclk/pp_dpm_mclk; the active state is marked with '*'.
+    """
+    result: dict[str, int | None] = {'gpu_clock': None, 'mem_clock': None}
+
+    sclk_content = read_file(device_folder, GPU_SCLK)
+    if sclk_content:
+        result['gpu_clock'] = _parse_active_clock(sclk_content)
+
+    mclk_content = read_file(device_folder, GPU_MCLK)
+    if mclk_content:
+        result['mem_clock'] = _parse_active_clock(mclk_content)
+
+    return result
+
+
+def _parse_active_clock(dpm_content: str) -> int | None:
+    """Parse pp_dpm_* content and return the active clock speed in MHz."""
+    match = re.search(r'(\d+)\s*Mhz\s*\*', dpm_content)
+    if match:
+        return int(match.group(1))
     return None
