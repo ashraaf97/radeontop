@@ -138,6 +138,14 @@ enum radeon_family {
 	ALDEBARAN,
 	CYAN_SKILLFISH,
 	BEIGE_GOBY,
+	GFX1100,
+	GFX1101,
+	GFX1102,
+	GFX1103,
+	GFX1150,
+	GFX1151,
+	GFX1200,
+	GFX1201,
 };
 
 extern const char * const family_str[];

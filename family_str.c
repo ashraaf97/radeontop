@@ -81,4 +81,12 @@ const char * const family_str[] = {
 	str(ALDEBARAN),
 	str(CYAN_SKILLFISH),
 	str(BEIGE_GOBY),
+	str(GFX1100),
+	str(GFX1101),
+	str(GFX1102),
+	str(GFX1103),
+	str(GFX1150),
+	str(GFX1151),
+	str(GFX1200),
+	str(GFX1201),
 };
